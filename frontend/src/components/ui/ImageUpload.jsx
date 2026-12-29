@@ -3,11 +3,27 @@ import { supabase } from '../../lib/supabase';
 import { Upload, Link, X, ImageIcon } from 'lucide-react';
 import { cn } from '../../lib/utils';
 
+function sanitizeImageUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return '';
+    }
+    return parsed.href;
+  } catch {
+    return '';
+  }
+}
+
 export default function ImageUpload({ value, onChange, error }) {
   const [mode, setMode] = useState('upload'); // 'upload' | 'url'
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
-  const [preview, setPreview] = useState(value || '');
+  const [preview, setPreview] = useState(() => sanitizeImageUrl(value));
+  const [urlInput, setUrlInput] = useState(value || '');
   const inputRef = useRef();
 
   const handleFile = async (e) => {
@@ -37,8 +53,9 @@ export default function ImageUpload({ value, onChange, error }) {
       if (uploadErr) throw uploadErr;
 
       const { data } = supabase.storage.from('campaign-images').getPublicUrl(path);
-      setPreview(data.publicUrl);
-      onChange(data.publicUrl);
+      const safeUrl = sanitizeImageUrl(data.publicUrl);
+      setPreview(safeUrl);
+      onChange(safeUrl);
     } catch (err) {
       setUploadError('Upload failed — try pasting an image URL instead.');
       setMode('url');
@@ -48,15 +65,29 @@ export default function ImageUpload({ value, onChange, error }) {
   };
 
   const handleUrlChange = (e) => {
-    setPreview(e.target.value);
-    onChange(e.target.value);
+    const raw = e.target.value;
+    setUrlInput(raw);
+    const safeUrl = sanitizeImageUrl(raw);
+    if (safeUrl) {
+      setUploadError('');
+      setPreview(safeUrl);
+      onChange(safeUrl);
+    } else {
+      setPreview('');
+      onChange('');
+      setUploadError(raw.trim() ? 'Please enter a valid http(s) image URL.' : '');
+    }
   };
 
   const clearImage = () => {
     setPreview('');
+    setUrlInput('');
+    setUploadError('');
     onChange('');
     if (inputRef.current) inputRef.current.value = '';
   };
+
+  const safePreview = sanitizeImageUrl(preview);
 
   return (
     <div className="space-y-2">
@@ -114,9 +145,10 @@ export default function ImageUpload({ value, onChange, error }) {
       )}
 
       {/* URL mode */}
-      {mode === 'url' && !preview && (
+      {mode === 'url' && (
         <input
           type="url"
+          value={urlInput}
           placeholder="https://example.com/image.jpg"
           className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500"
           onChange={handleUrlChange}
@@ -124,9 +156,9 @@ export default function ImageUpload({ value, onChange, error }) {
       )}
 
       {/* Preview */}
-      {preview && (
+      {safePreview && (
         <div className="relative rounded-xl overflow-hidden border border-slate-200 h-48">
-          <img src={preview} alt="Preview" className="w-full h-full object-cover" />
+          <img src={safePreview} alt="Preview" className="w-full h-full object-cover" />
           <button
             type="button"
             onClick={clearImage}
